@@ -4,18 +4,27 @@ import { error, info } from 'firebase-functions/logger';
 import { createNestServer } from './bootstrap';
 import type { ApiErrorResponse } from './common/api-exception.filter';
 
-const server = express();
-let initialization: ReturnType<typeof createNestServer> | undefined;
+type AuroraServer = ReturnType<typeof express>;
+let initialization: Promise<AuroraServer> | undefined;
+
+function initializeServer(): Promise<AuroraServer> {
+  const server = express();
+  return createNestServer(server)
+    .then(() => {
+      info('Les Aurores sont prêtes 🚀');
+      return server;
+    })
+    .catch((error: unknown) => {
+      initialization = undefined;
+      throw error;
+    });
+}
 
 export const aurora: HttpsFunction = onRequest(async (request, response) => {
   // Une seule initialisation partagée entre les requêtes concurrentes à froid.
-  initialization ??= createNestServer(server).then(app => {
-    info('Les Aurores sont prêtes 🚀');
-    return app;
-  });
-
+  let server: AuroraServer;
   try {
-    await initialization;
+    server = await (initialization ??= initializeServer());
   } catch (err) {
     error('Firebase initialization failed', { errorType: err instanceof Error ? err.name : typeof err });
     response.status(503).json({
